@@ -7,6 +7,9 @@ import sys
 import os
 import re
 
+# Ensure tests always run in offline mock mode and never access live AWS
+os.environ['USE_MOCK_AWS'] = 'true'
+
 # Ensure parent dir is on path so 'app' can be imported
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 

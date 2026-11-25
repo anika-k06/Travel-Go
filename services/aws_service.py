@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import logging
 from werkzeug.security import generate_password_hash, check_password_hash
 import boto3
+from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError, NoCredentialsError
 
 logger = logging.getLogger(__name__)
@@ -13,7 +14,7 @@ class AWSService:
 
     def __init__(self, app=None):
         self.app = app
-        self.region = os.environ.get('AWS_REGION', 'ap-south-1')
+        self.region = os.environ.get('AWS_REGION', 'us-east-1')
         self.users_table_name = os.environ.get('DYNAMODB_USERS_TABLE', 'travel-Users')
         self.bookings_table_name = os.environ.get('DYNAMODB_BOOKINGS_TABLE', 'Bookings')
         self.sns_topic_arn = os.environ.get('SNS_TOPIC_ARN', '')
@@ -69,35 +70,27 @@ class AWSService:
         try:
             existing = self.dynamodb_client.list_tables()['TableNames']
 
-            # 1. Users Table
+            # 1. Users Table (Partition Key: Email [String])
             if self.users_table_name not in existing:
                 self.dynamodb.create_table(
                     TableName=self.users_table_name,
-                    KeySchema=[{'AttributeName': 'email', 'KeyType': 'HASH'}],
-                    AttributeDefinitions=[{'AttributeName': 'email', 'AttributeType': 'S'}],
+                    KeySchema=[{'AttributeName': 'Email', 'KeyType': 'HASH'}],
+                    AttributeDefinitions=[{'AttributeName': 'Email', 'AttributeType': 'S'}],
                     BillingMode='PAY_PER_REQUEST'
                 )
                 created.append(self.users_table_name)
 
-            # 2. Bookings Table with UserBookingsIndex GSI
+            # 2. Bookings Table (Partition Key: email [String], Sort Key: booking_id [String])
             if self.bookings_table_name not in existing:
                 self.dynamodb.create_table(
                     TableName=self.bookings_table_name,
-                    KeySchema=[{'AttributeName': 'booking_id', 'KeyType': 'HASH'}],
-                    AttributeDefinitions=[
-                        {'AttributeName': 'booking_id', 'AttributeType': 'S'},
-                        {'AttributeName': 'user_email', 'AttributeType': 'S'},
-                        {'AttributeName': 'created_at', 'AttributeType': 'S'}
+                    KeySchema=[
+                        {'AttributeName': 'email', 'KeyType': 'HASH'},
+                        {'AttributeName': 'booking_id', 'KeyType': 'RANGE'}
                     ],
-                    GlobalSecondaryIndexes=[
-                        {
-                            'IndexName': 'UserBookingsIndex',
-                            'KeySchema': [
-                                {'AttributeName': 'user_email', 'KeyType': 'HASH'},
-                                {'AttributeName': 'created_at', 'KeyType': 'RANGE'}
-                            ],
-                            'Projection': {'ProjectionType': 'ALL'}
-                        }
+                    AttributeDefinitions=[
+                        {'AttributeName': 'email', 'AttributeType': 'S'},
+                        {'AttributeName': 'booking_id', 'KeyType': 'S'}
                     ],
                     BillingMode='PAY_PER_REQUEST'
                 )
@@ -139,7 +132,7 @@ class AWSService:
                 # Ensure user does not already exist
                 table.put_item(
                     Item=user_item,
-                    ConditionExpression='attribute_not_exists(email)'
+                    ConditionExpression='attribute_not_exists(Email)'
                 )
                 return {"success": True, "user_id": user_id, "email": email}
             except ClientError as e:
@@ -160,7 +153,7 @@ class AWSService:
         if self._is_live_aws:
             try:
                 table = self.dynamodb.Table(self.users_table_name)
-                response = table.get_item(Key={'email': email})
+                response = table.get_item(Key={'Email': email})
                 user = response.get('Item')
             except Exception as e:
                 logger.error(f"DynamoDB get_item error: {e}")
@@ -179,7 +172,7 @@ class AWSService:
                 try:
                     table = self.dynamodb.Table(self.users_table_name)
                     table.update_item(
-                        Key={'email': email},
+                        Key={'Email': email},
                         UpdateExpression="SET logins = logins + :val",
                         ExpressionAttributeValues={':val': 1}
                     )
@@ -291,26 +284,16 @@ class AWSService:
         if self._is_live_aws:
             try:
                 table = self.dynamodb.Table(self.bookings_table_name)
-                # Query using the Global Secondary Index for optimal O(1) partition search
+                # Query directly using the Bookings table partition key (email)
                 response = table.query(
-                    IndexName='UserBookingsIndex',
-                    KeyConditionExpression='user_email = :email',
-                    ExpressionAttributeValues={':email': user_email},
-                    ScanIndexForward=False  # Newest first
+                    KeyConditionExpression=Key('email').eq(user_email)
                 )
-                return {"success": True, "bookings": response.get('Items', [])}
+                bookings = response.get('Items', [])
+                bookings.sort(key=lambda x: x.get('created_at', ''), reverse=True)
+                return {"success": True, "bookings": bookings}
             except Exception as e:
-                logger.warning(f"GSI query failed, falling back to table scan: {e}")
-                try:
-                    response = table.scan(
-                        FilterExpression='user_email = :email',
-                        ExpressionAttributeValues={':email': user_email}
-                    )
-                    bookings = response.get('Items', [])
-                    bookings.sort(key=lambda x: x.get('created_at', ''), reverse=True)
-                    return {"success": True, "bookings": bookings}
-                except Exception as e2:
-                    return {"success": False, "error": str(e2), "bookings": []}
+                logger.error(f"DynamoDB query bookings error: {e}")
+                return {"success": False, "error": str(e), "bookings": []}
         else:
             items = [b for b in self._mock_bookings.values() if b['user_email'] == user_email]
             items.sort(key=lambda x: x['created_at'], reverse=True)
@@ -325,14 +308,13 @@ class AWSService:
             try:
                 table = self.dynamodb.Table(self.bookings_table_name)
                 response = table.update_item(
-                    Key={'booking_id': booking_id},
+                    Key={'email': user_email, 'booking_id': booking_id},
                     UpdateExpression="SET booking_status = :s, payment_status = :p, cancelled_at = :c",
-                    ConditionExpression="user_email = :email AND booking_status = :conf",
+                    ConditionExpression="booking_status = :conf",
                     ExpressionAttributeValues={
                         ':s': 'CANCELLED',
                         ':p': 'REFUNDED',
                         ':c': now,
-                        ':email': user_email,
                         ':conf': 'CONFIRMED'
                     },
                     ReturnValues="ALL_NEW"
@@ -375,12 +357,12 @@ class AWSService:
         if self._is_live_aws:
             try:
                 table = self.dynamodb.Table(self.bookings_table_name)
-                res = table.get_item(Key={'booking_id': booking_id})
+                res = table.get_item(Key={'email': user_email, 'booking_id': booking_id})
                 booking_details = res.get('Item')
+                if not booking_details:
+                    return {"success": False, "error": "Booking not found or unauthorized."}
                 table.delete_item(
-                    Key={'booking_id': booking_id},
-                    ConditionExpression="user_email = :email",
-                    ExpressionAttributeValues={':email': user_email}
+                    Key={'email': user_email, 'booking_id': booking_id}
                 )
             except Exception as e:
                 logger.error(f"DynamoDB delete_item error: {e}")

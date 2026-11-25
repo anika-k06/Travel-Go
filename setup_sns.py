@@ -8,7 +8,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 def setup_sns(subscriber_email: str):
-    region = os.environ.get('AWS_REGION', 'ap-south-1')
+    region = os.environ.get('AWS_REGION', 'us-east-1')
     topic_name = 'BookingConfirmation'
 
     print(f"Setting up SNS in region: {region}")

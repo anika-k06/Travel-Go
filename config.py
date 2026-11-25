@@ -10,16 +10,16 @@ class Config:
     DEBUG = os.environ.get('FLASK_DEBUG', 'False').lower() in ('true', '1')
     
     # AWS Settings
-    AWS_REGION = os.environ.get('AWS_REGION', 'ap-south-1')
+    AWS_REGION = os.environ.get('AWS_REGION', 'us-east-1')
     AWS_ACCESS_KEY_ID = os.environ.get('AWS_ACCESS_KEY_ID', None)
     AWS_SECRET_ACCESS_KEY = os.environ.get('AWS_SECRET_ACCESS_KEY', None)
     
     # DynamoDB Tables
-    USERS_TABLE = os.environ.get('DYNAMODB_USERS_TABLE', 'TravelGo_Users')
-    BOOKINGS_TABLE = os.environ.get('DYNAMODB_BOOKINGS_TABLE', 'TravelGo_Bookings')
+    USERS_TABLE = os.environ.get('DYNAMODB_USERS_TABLE', 'travel-Users')
+    BOOKINGS_TABLE = os.environ.get('DYNAMODB_BOOKINGS_TABLE', 'Bookings')
     
     # SNS
-    SNS_TOPIC_ARN = os.environ.get('SNS_TOPIC_ARN', 'arn:aws:sns:ap-south-1:123456789012:BookingConfirmation')
+    SNS_TOPIC_ARN = os.environ.get('SNS_TOPIC_ARN', '')
     
     # Local Offline Mock Mode (useful for local development before deploying to EC2)
     USE_MOCK_AWS = os.environ.get('USE_MOCK_AWS', 'auto').lower()

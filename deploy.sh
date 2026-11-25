@@ -1,45 +1,35 @@
 #!/bin/bash
 # ─────────────────────────────────────────────────────────────────────────────
 # TravelGo EC2 Deployment Script
-# Epic 7 — Tasks 15 & 16: Install Software and Run the Flask Application
-#
-# Run this script on a fresh EC2 instance (Ubuntu 22.04 LTS)
-# inside the EC2 Instance Connect browser terminal.
-#
-# Usage (run each command one by one as per SkillWallet portal):
-#   chmod +x deploy.sh
-#   ./deploy.sh
-#
-# OR run the exact SkillWallet commands manually (see docs/EC2_SETUP.md):
+# Run this script on an Ubuntu EC2 instance (us-east-1) with IAM role
+# 'custom_user_role' attached.
 # ─────────────────────────────────────────────────────────────────────────────
+set -e
 
-# ─── Task 15: Install Software on the EC2 Instance ───────────────────────────
-# Step 1: Update and install Python + pip
+# Step 1: Update system packages and install Python, pip, venv, and Git
 sudo apt update
-sudo apt install python3-pip -y
+sudo apt install -y python3-pip python3-venv git
 
-# Step 2: Install Git
-sudo apt install git -y
+# Step 2: Clone the project repository
+git clone https://github.com/anika-k06/Travel-Go.git
+cd Travel-Go
 
-# Step 3: Install Python virtual environment
-sudo apt install python3-venv -y
-
-# Step 4: Create and activate virtual environment
+# Step 3: Create and activate Python virtual environment
 python3 -m venv venv
 source venv/bin/activate
 
-# ─── Task 16: Clone Your Flask Project from GitHub ───────────────────────────
-# Step 5: Clone the project repository
-git clone https://github.com/pragati0609/TravelGo-App.git
+# Step 4: Install all application dependencies from requirements.txt
+pip install -r requirements.txt
 
-# Step 6: Navigate into the project directory
-cd TravelGo-App
+# Step 5: Configure production environment variables
+export FLASK_APP=app.py
+export FLASK_ENV=production
+export AWS_REGION=us-east-1
+export DYNAMODB_USERS_TABLE=travel-Users
+export DYNAMODB_BOOKINGS_TABLE=Bookings
+export USE_MOCK_AWS=false
+# Replace <ACCOUNT_ID> with your actual AWS Account ID before running:
+export SNS_TOPIC_ARN=${SNS_TOPIC_ARN:-"arn:aws:sns:us-east-1:<ACCOUNT_ID>:BookingConfirmation"}
 
-# Step 7: Set the SNS Topic ARN environment variable
-export SNS_TOPIC_ARN=arn:aws:sns:ap-south-1:557690616836:BookingConfirmation
-
-# Step 8: Install Flask and Boto3
-pip install flask boto3
-
-# Step 9: Run the Flask application (requires root for port 80)
-sudo -E venv/bin/python3 app.py
+# Step 6: Start the Flask application in production mode using Gunicorn on port 80
+sudo -E venv/bin/gunicorn --workers 2 --bind 0.0.0.0:80 app:app

@@ -14,7 +14,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 def create_tables():
-    region = os.environ.get('AWS_REGION', 'ap-south-1')
+    region = os.environ.get('AWS_REGION', 'us-east-1')
     users_table = os.environ.get('DYNAMODB_USERS_TABLE', 'travel-Users')
     bookings_table = os.environ.get('DYNAMODB_BOOKINGS_TABLE', 'Bookings')
 

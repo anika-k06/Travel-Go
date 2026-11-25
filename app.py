@@ -30,7 +30,7 @@ def create_app(config_name=None):
     @app.context_processor
     def inject_global_data():
         return {
-            'aws_region': app.config.get('AWS_REGION', 'ap-south-1'),
+            'aws_region': app.config.get('AWS_REGION', 'us-east-1'),
             'app_version': '1.0.0'
         }
 
